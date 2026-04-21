@@ -46,7 +46,7 @@ Both other files import from `models.py`. The schema must not be defined anywher
 
 ### `analyzer.py`
 
-All AI-specific logic lives here. No printing. No CLI behavior.
+All AI-specific logic lives here. No printing. No CLI behavior. No input validation — `analyze_text` assumes it receives a valid, non-empty string (validation is `main.py`'s responsibility).
 
 **Public interface:**
 ```python
@@ -55,11 +55,10 @@ def analyze_text(raw_text: str) -> ProcurementAnalysis:
 ```
 
 **Implementation details:**
-- `MODEL` module-level constant (default: `"claude-sonnet-4-6"`), overridable via `ANTHROPIC_MODEL` environment variable — defined in one place, read at import time
-- System prompt defined as a module-level constant — stable, long-lived, describes the procurement analysis task broadly (approval issues, vendor risk, billing anomalies, compliance concerns, delays, policy violations)
-- System prompt instructs the model to return valid JSON matching the `ProcurementAnalysis` schema; Pydantic is the enforcement layer
-- Prompt caching: `cache_control: {"type": "ephemeral"}` applied to the system prompt content block, using Anthropic's documented explicit breakpoint mechanism — this reduces cost on repeated calls where the system prompt is stable. Caching is applied cleanly but is not a core dependency of the design.
-- Raw input is stripped and validated (non-empty) before being sent to the API
+- `MODEL` module-level constant (default: `"claude-sonnet-4-6"`), overridable via `ANTHROPIC_MODEL` environment variable — defined in one place, read at import time; no other file defines or reads the model name
+- System prompt defined as a module-level constant — stable, long-lived, describes the procurement analysis task broadly (approval issues, vendor risk, billing anomalies, compliance concerns, delays, policy violations). The system prompt explicitly instructs the model to return a JSON object with exactly three fields: `issue` (string), `severity` (one of `low`, `medium`, `high`, `critical`), and `recommended_action` (string). No other keys. No prose outside the JSON object.
+- Pydantic is the enforcement layer: the model response text is parsed with `json.loads()` first, then validated with `ProcurementAnalysis(**data)`. The implementation does not assume the response is perfectly formatted — if either step fails, a clean `AnalysisError` is raised with the failure reason.
+- Prompt caching: `cache_control: {"type": "ephemeral"}` applied to the system prompt content block, using Anthropic's documented explicit breakpoint mechanism — reduces cost on repeated calls where the system prompt is stable. Caching is a cost optimization, not a core dependency.
 - API call wrapped in `try/except` — API failures and Pydantic validation failures are caught separately and re-raised as `AnalysisError` with a descriptive message
 - `AnalysisError`: a custom exception defined in this file so Anthropic-specific exceptions do not leak into `main.py`
 
@@ -70,7 +69,8 @@ def analyze_text(raw_text: str) -> ProcurementAnalysis:
 Thin CLI layer only. No business logic, no prompt construction, no Anthropic imports.
 
 - Reads `sys.argv[1]` as raw input text
-- Prints usage message to stderr and exits with code 1 if no argument is provided
+- Validates input: prints usage message to stderr and exits with code 1 if no argument is provided or the argument is empty/whitespace-only
+- Strips whitespace from input before passing it to `analyze_text()`
 - Calls `analyze_text(raw_text)`
 - Prints `result.model_dump_json(indent=2)` to stdout — always valid JSON, suitable for shell pipelines
 - Catches `AnalysisError`, prints message to stderr, exits with code 1
@@ -129,6 +129,19 @@ No retry logic in v1.
 | `ANTHROPIC_MODEL` | No | Overrides default model; defaults to `claude-sonnet-4-6` |
 
 `.env` is listed in `.gitignore`. No secrets ever touch source code.
+
+---
+
+## Output Guarantees
+
+`analyze_text()` either returns a fully validated `ProcurementAnalysis` object or raises `AnalysisError`. It never returns a partial result, `None`, or a raw unparsed dict. Callers can rely on this binary contract.
+
+---
+
+## Non-Goals (v1)
+
+- v1 does not guarantee factual correctness of the model's output. The analysis reflects the model's interpretation of the input text and may be incomplete or incorrect.
+- v1 does not replace human procurement judgment. Output should be treated as a decision-support signal, not an authoritative finding.
 
 ---
 
