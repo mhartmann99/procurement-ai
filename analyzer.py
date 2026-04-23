@@ -66,6 +66,11 @@ def analyze_text(raw_text: str) -> ProcurementAnalysis:
     except anthropic.APIError as e:
         raise AnalysisError(f"API call failed: {e}") from e
 
+    if not response.content or not hasattr(response.content[0], "text"):
+        raise AnalysisError(
+            f"Unexpected response structure. stop_reason={response.stop_reason!r}, "
+            f"content={response.content!r}"
+        )
     raw_response = response.content[0].text
 
     try:
