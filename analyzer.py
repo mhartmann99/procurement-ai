@@ -73,6 +73,9 @@ def analyze_text(raw_text: str) -> ProcurementAnalysis:
         )
     raw_response = response.content[0].text
 
+    if raw_response.startswith("```"):
+        raw_response = raw_response.strip().removeprefix("```json").removeprefix("```").strip().removesuffix("```").strip()
+
     try:
         data = json.loads(raw_response)
     except json.JSONDecodeError as e:
