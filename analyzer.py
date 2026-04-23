@@ -69,7 +69,7 @@ def analyze_text(raw_text: str) -> ProcurementAnalysis:
     if not response.content or not hasattr(response.content[0], "text"):
         raise AnalysisError(
             f"Unexpected response structure. stop_reason={response.stop_reason!r}, "
-            f"content={response.content!r}"
+            f"content={str(response.content)[:300]!r}"
         )
     raw_response = response.content[0].text
 
@@ -77,12 +77,12 @@ def analyze_text(raw_text: str) -> ProcurementAnalysis:
         data = json.loads(raw_response)
     except json.JSONDecodeError as e:
         raise AnalysisError(
-            f"Model returned invalid JSON: {e}\nRaw response: {raw_response}"
+            f"Model returned invalid JSON: {e}\nRaw response: {raw_response[:300]!r}"
         ) from e
 
     try:
         return ProcurementAnalysis(**data)
     except ValidationError as e:
         raise AnalysisError(
-            f"Response did not match expected schema: {e}\nRaw data: {data}"
+            f"Response did not match expected schema: {e}\nRaw data: {str(data)[:300]!r}"
         ) from e
